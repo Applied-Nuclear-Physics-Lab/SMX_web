@@ -69,9 +69,13 @@
     const sb = window.SMXSandbox;
     switch (name) {
       case "set_params": {
+        // report the old values: the next snapshot already shows the new ones
+        const form = sb.cells().find((c) => c.form).source;
+        const was = Object.keys(args.params || {}).map((k) =>
+          `${k} was ${form.match(new RegExp(`^\\s*${k.replace(/\W/g, "")}\\s*=\\s*(.*?)\\s*#\\s*@param`, "m"))?.[1] ?? "unset"}`);
         const i = sb.setParams(args.params || {});
         act.done(`Set ${Object.entries(args.params || {}).map(([k, v]) => `${k} = ${JSON.stringify(v)}`).join(", ")}`);
-        return `ok: set in cell ${i}; run from cell ${i} to apply`;
+        return `ok: set in cell ${i} (${was.join(", ")}); run from cell ${i} to apply`;
       }
       case "edit_cell":
         guard(args.code);
