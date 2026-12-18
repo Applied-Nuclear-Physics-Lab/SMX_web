@@ -1,7 +1,8 @@
 // Python kernel for the Sandbox: Pyodide in a (module) web worker, so long runs don't freeze the page.
 // Pyodide 314+ only supports module workers, hence `new Worker(..., {type: "module"})` in notebook.js.
-// Messages in:  {type: "run", id, code, count} | {type: "file", name, bytes}
+// Messages in:  {type: "run", id, code, count} | {type: "file", name, bytes} | {type: "read", id, name}
 // Messages out: {type: "status", state, text} | {type: "output", id, out} | {type: "done", id, ok}
+//               | {type: "file-read", id, bytes} or {type: "file-read", id, error}
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs";
 
 let currentId = null, runCell = null;
@@ -53,6 +54,15 @@ async function handle(msg) {
   if (msg.type === "file") {
     py.FS.writeFile(`/home/pyodide/${msg.name}`, new Uint8Array(msg.bytes));
     postMessage({ type: "file-saved", name: msg.name });
+    return;
+  }
+  if (msg.type === "read") { // a file Python wrote (e.g. a dataset the copilot prepared), for the page to keep
+    try {
+      const bytes = py.FS.readFile(`/home/pyodide/${msg.name}`);
+      postMessage({ type: "file-read", id: msg.id, bytes }, [bytes.buffer]);
+    } catch {
+      postMessage({ type: "file-read", id: msg.id, error: `no file ${msg.name} in the working directory` });
+    }
     return;
   }
   if (msg.type === "run") {
