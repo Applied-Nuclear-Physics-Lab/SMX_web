@@ -1,0 +1,98 @@
+/* SMX Sandbox copilot (copilot.js): loaded only when the copilot's worker is reachable. */
+.cp-prism { width: 100%; height: 100%; overflow: visible; }
+.cp-prism .cp-body { fill: var(--sky); stroke: var(--navy); stroke-width: 3; stroke-linejoin: round; }
+.cp-prism .cp-ray path { stroke-width: 3; stroke-linecap: round; fill: none; }
+.cp-prism .cp-ray path:nth-child(1) { stroke: #e0412f; }
+.cp-prism .cp-ray path:nth-child(2) { stroke: #e7a416; }
+.cp-prism .cp-ray path:nth-child(3) { stroke: #2aa35b; }
+.cp-prism .cp-ray path:nth-child(4) { stroke: #2f4ae0; }
+.cp-prism .cp-eyes circle { fill: #fff; stroke: var(--navy); stroke-width: 1.5; }
+.cp-prism .cp-eyes .cp-pupil { fill: #10142b; stroke: none; }
+.cp-prism .cp-smile { fill: none; stroke: var(--navy); stroke-width: 1.8; stroke-linecap: round; }
+.cp-prism .cp-eyes { transform-origin: 24px 34px; animation: cp-blink 5s infinite; }
+@keyframes cp-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+
+.cp-fab {
+  position: fixed; right: 22px; bottom: 22px; z-index: 60; width: 68px; height: 62px; padding: 8px 6px 6px;
+  border: 2px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow);
+  cursor: pointer; animation: cp-bob 3.2s ease-in-out infinite;
+}
+.cp-fab:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--line); animation-play-state: paused; }
+.cp-fab:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+@keyframes cp-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
+@media (prefers-reduced-motion: reduce) { .cp-fab, .cp-prism .cp-eyes, .cp-dots i { animation: none; } }
+
+.cp-tip {
+  position: fixed; right: 22px; bottom: 98px; z-index: 60; max-width: 300px; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 8px; padding: 10px 12px; font-size: 0.92rem; color: var(--ink);
+  background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.cp-tip span { flex: 1 1 100%; }
+.cp-tip .cp-x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; }
+
+.cp-panel {
+  position: fixed; right: 22px; bottom: 22px; z-index: 61; width: min(420px, calc(100vw - 24px));
+  height: min(640px, calc(100vh - 44px)); display: flex; flex-direction: column; color: var(--ink);
+  background: var(--surface); border: 2px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+  font-family: var(--font);
+}
+.cp-panel[hidden], .cp-fab[hidden], .cp-tip[hidden] { display: none; }
+@media (max-width: 560px) { .cp-panel { right: 12px; bottom: 12px; height: calc(100vh - 24px); } }
+.cp-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 2px solid var(--line); }
+.cp-head .cp-prism { width: 40px; height: 35px; flex: none; }
+.cp-head div { display: flex; flex-direction: column; line-height: 1.15; }
+.cp-head span { font-size: 0.82rem; color: var(--muted); }
+.cp-close { margin-left: auto; border: 0; background: none; color: var(--ink); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+
+.cp-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cp-msg { max-width: 92%; padding: 8px 11px; border-radius: 12px; font-size: 0.95rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cp-msg > :first-child { margin-top: 0; }
+.cp-msg > :last-child { margin-bottom: 0; }
+.cp-msg p { margin: 0.35em 0; }
+.cp-msg ul, .cp-msg ol { margin: 0.35em 0; padding-left: 1.3em; }
+.cp-msg code { font-family: var(--mono); font-size: 0.85em; background: var(--code-bg); padding: 0 3px; border-radius: 4px; }
+.cp-msg pre { overflow-x: auto; background: var(--code-bg); padding: 8px; border-radius: 6px; }
+.cp-msg pre code { padding: 0; background: none; }
+.cp-user { align-self: flex-end; background: var(--navy); color: #fff; border-bottom-right-radius: 3px; }
+.cp-bot { align-self: flex-start; background: var(--bg); border: 1.5px solid var(--line); border-bottom-left-radius: 3px; }
+.cp-interim { opacity: 0.85; font-size: 0.9rem; }
+
+.cp-act { align-self: stretch; font-size: 0.85rem; border-left: 3px solid var(--teal); padding: 2px 0 2px 8px; color: var(--muted); }
+.cp-act.cp-fail { border-left-color: var(--rose); }
+.cp-act summary { cursor: pointer; list-style: none; display: flex; gap: 6px; }
+.cp-act summary::-webkit-details-marker { display: none; }
+.cp-act.cp-plain summary { cursor: default; }
+.cp-act-icon { width: 1em; color: var(--teal); font-weight: 700; }
+.cp-fail .cp-act-icon { color: var(--rose); }
+.cp-act pre { margin: 6px 0 2px; max-height: 220px; overflow: auto; padding: 6px 8px; font: 0.78rem/1.4 var(--mono);
+  color: var(--ink); background: var(--code-bg); border-radius: 6px; white-space: pre-wrap; }
+.cp-act .cp-out { background: transparent; border: 1px dashed var(--muted); }
+
+.cp-note { align-self: center; font-size: 0.85rem; color: var(--muted); text-align: center; }
+.cp-err { color: var(--rose); }
+.cp-status { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.cp-dots { display: inline-flex; gap: 3px; }
+.cp-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--navy); animation: cp-dot 1s infinite ease-in-out; }
+.cp-dots i:nth-child(2) { animation-delay: 0.15s; }
+.cp-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes cp-dot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+
+.cp-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
+.cp-chips:empty { display: none; }
+.cp-chip {
+  padding: 4px 10px; font: inherit; font-size: 0.85rem; color: var(--ink); background: var(--surface);
+  border: 1.5px solid var(--line); border-radius: 999px; cursor: pointer; text-align: left;
+}
+.cp-chip:hover { background: var(--sky); color: #10142b; }
+
+.cp-form { display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px; border-top: 2px solid var(--line); }
+.cp-form textarea {
+  flex: 1; resize: none; max-height: 140px; padding: 7px 9px; font: inherit; font-size: 0.95rem; color: var(--ink);
+  background: var(--bg); border: 1.5px solid var(--line); border-radius: 10px;
+}
+.cp-form button { flex: none; width: 36px; height: 36px; border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--ink); font-size: 1rem; cursor: pointer; }
+.cp-form .cp-send { background: var(--navy); color: #fff; }
+.cp-attach svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.cp-form button:disabled, .cp-form textarea:disabled { opacity: 0.5; cursor: default; }
+.cp-foot { margin: 0; padding: 0 12px 8px; font-size: 0.72rem; color: var(--muted); }
