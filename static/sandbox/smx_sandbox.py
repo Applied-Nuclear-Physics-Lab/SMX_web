@@ -442,6 +442,42 @@ class _Stream(io.TextIOBase):
 _namespace: dict = {"__name__": "__main__"}
 
 
+MAX_UNZIPPED = 200 * 2**20  # bytes unpacked from one uploaded archive
+
+
+def _unpack_zip(name: str) -> None:
+    """Unpack an archive uploaded to the copilot into the working directory, flat, and print a JSON summary
+    (each file's name and size, and the first lines of the text ones) for the page to pass to the model."""
+    import re
+    import zipfile
+
+    files, skipped, total = [], [], 0
+    with zipfile.ZipFile(name) as z:
+        members = [m for m in z.infolist() if not m.is_dir()]
+        for m in members:
+            parts = m.filename.replace("\\", "/").split("/")
+            if parts[0] == "__MACOSX" or parts[-1].startswith("."):
+                continue
+            if total + m.file_size > MAX_UNZIPPED:
+                skipped.append(m.filename)
+                continue
+            # flat names (use_dataset takes plain names); a folder prefix only when two files share a name
+            out = re.sub(r"[^\w.\- ()]", "_", parts[-1])
+            if any(f["name"] == out for f in files) and len(parts) > 1:
+                out = re.sub(r"[^\w.\- ()]", "_", "_".join(parts[-2:]))
+            data = z.read(m)
+            total += len(data)
+            with open(out, "wb") as fh:
+                fh.write(data)
+            head = data[:4000]
+            text = b"\0" not in head
+            files.append({
+                "name": out, "size": len(data), "text": text,
+                "head": [ln[:240] for ln in head.decode("utf-8", "replace").splitlines()[:4]] if text else [],
+            })
+    print(json.dumps({"files": files, "skipped": skipped}))
+
+
 def _setup() -> None:
     import matplotlib
     matplotlib.use("agg")

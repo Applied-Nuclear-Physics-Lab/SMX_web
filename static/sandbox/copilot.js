@@ -8,7 +8,7 @@
   const TOOL_OUT = 6000;          // characters of a tool result sent back to the model
   const CELL_OUT = 1500;          // characters of one cell's outputs in the notebook snapshot
   const HISTORY = 60000;          // characters of conversation kept (oldest questions dropped first)
-  const UPLOAD_TYPES = ".csv,.tsv,.txt,text/csv";
+  const UPLOAD_TYPES = ".csv,.tsv,.txt,.zip,text/csv,application/zip";
 
   // ---- guard: the copilot may only run SMX / data code -----------------------------------
   // ponytail: a pattern check, not a sandbox. The code runs in the visitor's own browser (Pyodide), so this only
@@ -179,14 +179,36 @@
     }
   }
 
+  const kB = (n) => `${(n / 1024).toFixed(0)} kB`;
   async function upload(file) {
-    if (!/\.(csv|tsv|txt)$/i.test(file.name)) return ui.error("Please upload a .csv, .tsv or .txt file with one spectrum per row.");
+    if (!/\.(csv|tsv|txt|zip)$/i.test(file.name)) return ui.error("Please upload a .csv, .tsv or .txt file with one spectrum per row, or a .zip that holds one.");
+    if (busy) return ui.error("Please wait until I've finished, then upload the file again.");
     const buf = await file.arrayBuffer();
     const name = window.SMXSandbox.addFile(file.name, buf);
+    if (/\.zip$/i.test(name)) return uploadZip(name, buf.byteLength);
     if (!uploads.includes(name)) uploads.push(name);
     const head = new TextDecoder().decode(buf.slice(0, 4000)).split(/\r?\n/).slice(0, 4).map((l) => l.slice(0, 400)).join("\n");
-    ask(`I uploaded "${name}" (${(buf.byteLength / 1024).toFixed(0)} kB). Its first lines:\n${head}\n\nCheck it and prepare it for the Sandbox.`,
-      `Uploaded ${name} (${(buf.byteLength / 1024).toFixed(0)} kB): check it and prepare it for the Sandbox.`);
+    ask(`I uploaded "${name}" (${kB(buf.byteLength)}). Its first lines:\n${head}\n\nCheck it and prepare it for the Sandbox.`,
+      `Uploaded ${name} (${kB(buf.byteLength)}): check it and prepare it for the Sandbox.`);
+  }
+
+  // An archive is unpacked in Python (smx_sandbox._unpack_zip); the model gets its file list and first lines and
+  // picks the data itself (e.g. a train and a test split to join, a description to read).
+  async function uploadZip(name, size) {
+    ui.note(`Unpacking ${name}…`);
+    const r = await window.SMXSandbox.runPython(`import smx_sandbox; smx_sandbox._unpack_zip(${JSON.stringify(name)})`);
+    const printed = r.outs.filter((o) => o.kind === "stream").map((o) => o.text).join("");
+    let files, skipped;
+    try { ({ files, skipped } = JSON.parse(printed)); } catch { files = null; }
+    if (!r.ok || !files) return ui.error(`I couldn't unpack ${name}: ${r.outs.find((o) => o.kind === "error")?.evalue || "not a zip archive"}.`);
+    if (!files.length) return ui.error(`${name} holds no files I can use.`);
+    files.forEach((f) => uploads.includes(f.name) || uploads.push(f.name));
+    const list = files.map((f) => `${f.name} (${kB(f.size)}${f.text ? "" : ", binary"})`).join(", ");
+    const heads = files.filter((f) => f.text).slice(0, 8).map((f) => `--- ${f.name}\n${f.head.join("\n")}`).join("\n");
+    ask(`I uploaded the archive "${name}" (${kB(size)}). It was unpacked into the working directory: ${list}.` +
+      `${skipped.length ? ` Too large to unpack: ${skipped.join(", ")}.` : ""}\nFirst lines of the text files:\n${heads}\n\n` +
+      "Find the data in it (it may be split into several files, e.g. train and test), check it and prepare it for the Sandbox.",
+    `Uploaded ${name} (${kB(size)}, ${files.length} file${files.length === 1 ? "" : "s"}): find the data in it, check it and prepare it for the Sandbox.`);
   }
 
   // ---- interface -----------------------------------------------------------------------------
@@ -223,7 +245,7 @@
       <div class="cp-log" role="log" aria-live="polite"></div>
       <div class="cp-chips"></div>
       <form class="cp-form">
-        <button type="button" class="cp-attach" title="Upload a dataset (CSV) for me to check" aria-label="Upload a dataset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg></button>
+        <button type="button" class="cp-attach" title="Upload a dataset (CSV, or a zip that holds one) for me to check" aria-label="Upload a dataset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg></button>
         <input type="file" accept="${UPLOAD_TYPES}" hidden>
         <textarea rows="1" placeholder="Ask about SMX or tell me what to change…" aria-label="Message"></textarea>
         <button type="submit" class="cp-send" aria-label="Send">➤</button>
