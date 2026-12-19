@@ -743,6 +743,42 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  // ---- showing the copilot's work ------------------------------------------------------
+  // What the copilot changes or runs is scrolled into view (below the sticky toolbar) and gets a moving ring.
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let target = null, landing = 0;
+  function reveal(node, smooth = !reducedMotion.matches) {
+    target = node;
+    const top = $("#sb-bar").getBoundingClientRect().bottom, r = node.getBoundingClientRect();
+    const tall = r.height > innerHeight - top - 28;
+    if (landing || (r.top >= top && (tall ? r.top < innerHeight / 2 : r.bottom <= innerHeight))) return; // under way, or in view
+    node.style.scrollMarginTop = `${Math.round(top) + 14}px`;
+    node.scrollIntoView({ behavior: smooth ? "smooth" : "instant", block: tall ? "start" : "center" });
+    // the browser drops a smooth scroll when the layout moves under it (outputs cleared or mounting): check where it landed
+    if (smooth) landing = setTimeout(() => { landing = 0; reveal(target, false); }, 700);
+  }
+  // A running cell stays in view while outputs (its own being cleared, earlier figures mounting) move it.
+  let following = null;
+  new ResizeObserver(() => following && reveal(following)).observe(nbEl);
+  // ms = 0 keeps the ring (and, for a running cell, the view) until unspot()
+  function spotlight(nodes, ms = 2500) {
+    nodes = [nodes].flat().filter(Boolean);
+    if (nodes.length) reveal(nodes[0]);
+    if (!ms) following = nodes[0] || null;
+    for (const n of nodes) {
+      clearTimeout(n._spot);
+      n.classList.add("sb-active");
+      if (ms) n._spot = setTimeout(() => n.classList.remove("sb-active"), ms);
+    }
+  }
+  const unspot = (node) => {
+    clearTimeout(node._spot);
+    node.classList.remove("sb-active");
+    if (following === node) following = null;
+  };
+  const cellMain = (cell) => $(".cell-main", cell.el);
+  const fields = (cell, names) => names.map((k) => $(`#p-${CSS.escape(k)}`, cell.el)?.closest(".field"));
+
   // ---- API for the copilot (copilot.js) -----------------------------------------------
   const formCell = () => cells.find((c) => c.form);
   const codeCell = (i) => {
@@ -758,7 +794,11 @@
       for (let i = start; i <= end && i < cells.length; i++) {
         if (cells[i].type !== "code") continue;
         ran.push(i);
-        if (!(await runCell(cells[i]))) break;
+        const main = cellMain(cells[i]);
+        spotlight(main, 0);
+        const ok = await runCell(cells[i]);
+        unspot(main);
+        if (!ok) break;
       }
     } finally {
       running = false;
@@ -788,10 +828,16 @@
       }
       for (const [k, v] of Object.entries(values)) (k === "dataset" ? setDataset(form, String(v)) : setParam(form, k, pyLiteral(v)));
       buildForm(form);
+      spotlight(fields(form, Object.keys(values)));
       return cells.indexOf(form);
     },
-    editCell(i, code) { codeCell(i).cm.setValue(code); cells[i].el.classList.add("stale"); },
-    addCell(after, code) { codeCell(after); return cells.indexOf(addCell("code", code, { after: cells[after] })); },
+    editCell(i, code) { codeCell(i).cm.setValue(code); cells[i].el.classList.add("stale"); spotlight(cellMain(cells[i])); },
+    addCell(after, code) {
+      codeCell(after);
+      const cell = addCell("code", code, { after: cells[after] });
+      spotlight(cellMain(cell));
+      return cells.indexOf(cell);
+    },
     runCells: (start, end = cells.length - 1) => runRange(start, end),
     // scratch code in the notebook's namespace, outputs returned instead of shown
     async runPython(code) {
@@ -813,6 +859,7 @@
       if (name !== safeName(name)) throw new Error(`use a plain file name (letters, digits, . _ - space)`);
       if (running) throw new Error("the notebook is already running");
       registerCsv(formCell(), name, await readFile(name), target, positive);
+      spotlight(fields(formCell(), ["dataset", "target_column", "positive_class"]));
       const start = cells.indexOf(formCell());
       return runRange(start, cells.length - 1);
     },
