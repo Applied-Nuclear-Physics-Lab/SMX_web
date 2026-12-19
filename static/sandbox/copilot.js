@@ -290,10 +290,13 @@
         chips.append(b);
       }
     };
+    // docking narrows the page: tell resize-aware outputs (Plotly figures) to refit
+    const dock = (on) => { document.body.classList.toggle("cp-docked", on); window.dispatchEvent(new Event("resize")); };
     const open = () => {
       panel.hidden = false;
       fab.hidden = true;
       tip.hidden = true;
+      dock(true);
       if (!greeted) {
         greeted = true;
         add(el("div", "cp-msg cp-bot", md("Hi, I'm **Kay**. Ask me about SMX, or tell me what to change in the notebook: " +
@@ -303,7 +306,7 @@
       input.focus();
     };
     fab.onclick = open;
-    panel.querySelector(".cp-close").onclick = () => { panel.hidden = true; fab.hidden = false; };
+    panel.querySelector(".cp-close").onclick = () => { panel.hidden = true; fab.hidden = false; dock(false); };
     form.onsubmit = (e) => { e.preventDefault(); const t = input.value; input.value = ""; input.style.height = ""; ask(t); };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
     input.addEventListener("input", () => { input.style.height = ""; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; });

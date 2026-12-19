@@ -27,15 +27,16 @@
 .cp-tip span { flex: 1 1 100%; }
 .cp-tip .cp-x { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 1.2rem; cursor: pointer; }
 
+/* open, the copilot is a sidebar the full height of the window; the page narrows beside it (full screen on phones) */
+:root { --cp-w: clamp(340px, 30vw, 460px); }
 .cp-panel {
-  position: fixed; right: 22px; bottom: 22px; z-index: 61; width: min(420px, calc(100vw - 24px));
-  height: min(640px, calc(100vh - 44px)); display: flex; flex-direction: column; color: var(--ink);
-  background: var(--surface); border: 2px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
-  font-family: var(--font);
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 61; width: var(--cp-w); display: flex; flex-direction: column;
+  color: var(--ink); background: var(--surface); border-left: 2px solid var(--line); font-family: var(--font);
 }
+body.cp-docked { padding-right: var(--cp-w); }
 .cp-panel[hidden], .cp-fab[hidden], .cp-tip[hidden] { display: none; }
-@media (max-width: 560px) { .cp-panel { right: 12px; bottom: 12px; height: calc(100vh - 24px); } }
-.cp-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 2px solid var(--line); }
+@media (max-width: 720px) { .cp-panel { width: 100vw; border-left: 0; } body.cp-docked { padding-right: 0; } }
+.cp-head { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 8px 12px; border-bottom: 2px solid var(--line); }
 .cp-head .cp-kay { width: 40px; height: 35px; flex: none; }
 .cp-head div { display: flex; flex-direction: column; line-height: 1.15; }
 .cp-head span { font-size: 0.82rem; color: var(--muted); }
