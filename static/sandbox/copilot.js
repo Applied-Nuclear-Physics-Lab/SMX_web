@@ -56,7 +56,7 @@
       const out = clip(outText(c.outs), CELL_OUT);
       return `## Cell ${i} · code${c.form ? " · parameter form" : ""} · ${cellStatus(c)}\n\`\`\`python\n${c.source}\n\`\`\`${out ? `\nOutput:\n${out}` : ""}`;
     });
-    parts.push(`Datasets in the form: ${sb.datasets().join(", ")}. Uploaded to the working directory: ${uploads.join(", ") || "nothing"}.`);
+    parts.push(`Datasets in the form: ${sb.datasets().join(", ")}. Uploaded to the working directory: ${uploads.length ? `${uploads.join(", ")} (${READ_HINT})` : "nothing"}.`);
     return clip(parts.join("\n\n"), 38000);
   }
 
@@ -202,53 +202,60 @@
 
   const kB = (n) => `${(n / 1024).toFixed(0)} kB`;
   const UPLOADABLE = /\.(csv|tsv|txt|zip)$/i;
+  // how the model may read files: os and open() are refused by guard()
+  const READ_HINT = "read them with pandas (pd.read_csv(name, sep=r\"\\s+\", header=None) for whitespace-separated files, " +
+    "sep=\",\" or sep=\"\\t\" otherwise), smx_sandbox.peek(name) or smx_sandbox.files(); os and open() are not available";
   // Files from the paperclip or a drop (one or several, archives too) go to Python's working directory. The model
-  // first describes them and offers what to do as suggestions; nothing is prepared or loaded until the visitor picks.
+  // gets what it needs to describe them (sniffed in Python) and offers what to do; nothing is prepared or loaded
+  // until the visitor picks.
   async function upload(list) {
     list = [...list];
     if (!list.length) return;
     if (busy) return ui.error("Please wait until I've finished, then upload again.");
     const bad = list.filter((f) => !UPLOADABLE.test(f.name));
     if (bad.length) ui.error(`Skipped ${bad.map((f) => f.name).join(", ")}: I take .csv, .tsv and .txt files with one spectrum per row, or a .zip of them.`);
-    const got = [], shown = [], tooLarge = [];
+    const names = [], from = {}, shown = [], tooLarge = [];
     for (const f of list.filter((f) => UPLOADABLE.test(f.name))) {
       const buf = await f.arrayBuffer();
       const name = window.SMXSandbox.addFile(f.name, buf);
       if (/\.zip$/i.test(name)) {
-        const r = await unzip(name);
+        const r = await python(`_unpack_zip(${JSON.stringify(name)})`, `I couldn't unpack ${name}`, `Unpacking ${name}…`);
         if (!r) continue;
-        got.push(...r.files.map((x) => ({ ...x, from: name })));
+        if (!r.files.length) { ui.error(`${name} holds no files I can use.`); continue; }
+        r.files.forEach((n) => { names.push(n); from[n] = name; });
         tooLarge.push(...r.skipped);
         shown.push(`${name} (${kB(buf.byteLength)}, ${r.files.length} file${r.files.length === 1 ? "" : "s"})`);
       } else {
-        const head = new TextDecoder().decode(buf.slice(0, 4000)).split(/\r?\n/).slice(0, 4).map((l) => l.slice(0, 240));
-        got.push({ name, size: buf.byteLength, text: true, head });
+        names.push(name);
         shown.push(`${name} (${kB(buf.byteLength)})`);
       }
     }
-    if (!got.length) return;
+    if (!names.length) return;
+    const got = await python(`_describe(${JSON.stringify(names)})`, "I couldn't read the uploaded files");
+    if (!got) return;
     got.forEach((f) => uploads.includes(f.name) || uploads.push(f.name));
-    const item = (f) => `${f.name} (${kB(f.size)}${f.text ? "" : ", binary"}${f.from ? `, from ${f.from}` : ""})`;
+    const facts = (f) => [kB(f.size), from[f.name] && `from ${from[f.name]}`, !f.text && "binary",
+      f.lines != null && `${f.lines} line${f.lines === 1 ? "" : "s"}`,
+      f.fields != null && `first data line: ${f.fields} ${f.separator}-separated fields`].filter(Boolean).join(", ");
+    const listing = got.map((f) => `- ${f.name} (${facts(f)})`).join("\n");
     const heads = got.filter((f) => f.text).slice(0, 10).map((f) => `--- ${f.name}\n${f.head.join("\n")}`).join("\n");
-    ask(`I uploaded ${shown.join(", ")}. These files are now in the working directory: ${got.map(item).join(", ")}.` +
-      `${tooLarge.length ? ` Too large to unpack: ${tooLarge.join(", ")}.` : ""}\nFirst lines of the text files:\n${heads}\n\n` +
-      "Look at them (inspect them with run_python if you need to) and describe them to me in a short list: what each file " +
-      "contains and how the files relate (e.g. a train and a test split of the same data, a description, the same data in " +
-      "another format), and whether they suit SMX. Do not prepare, convert or load anything yet and do not change the " +
-      "notebook: end by asking what I want to do, with the options as suggestions that fit these files.",
+    ask(`I uploaded ${shown.join(", ")}. These files are now in the working directory:\n${listing}` +
+      `${tooLarge.length ? `\nToo large to unpack: ${tooLarge.join(", ")}.` : ""}\n\nFirst lines (cut to 240 characters):\n${heads}\n\n` +
+      "Describe them to me in a short list: what each file contains and how the files relate (e.g. a train and a test " +
+      "split of the same data, a description, the same data in another format), and whether they suit SMX. The facts " +
+      `above are usually enough; if you need more, ${READ_HINT}. Do not prepare, convert or load anything yet and do ` +
+      "not change the notebook: end by asking what I want to do, with the options as suggestions that fit these files.",
     `Uploaded ${shown.join(", ")}`);
   }
 
-  // An archive is unpacked in Python (smx_sandbox._unpack_zip): {files: [{name, size, text, head}], skipped} or null
-  async function unzip(name) {
-    ui.note(`Unpacking ${name}…`);
-    const r = await window.SMXSandbox.runPython(`import smx_sandbox; smx_sandbox._unpack_zip(${JSON.stringify(name)})`);
+  // Run one of smx_sandbox's upload helpers and parse the JSON it prints; null (and an error shown) if it fails.
+  async function python(call, failure, note) {
+    if (note) ui.note(note);
+    const r = await window.SMXSandbox.runPython(`import smx_sandbox; smx_sandbox.${call}`);
     const printed = r.outs.filter((o) => o.kind === "stream").map((o) => o.text).join("");
-    let out = null;
-    try { out = JSON.parse(printed); } catch { /* reported below */ }
-    if (!r.ok || !out) { ui.error(`I couldn't unpack ${name}: ${r.outs.find((o) => o.kind === "error")?.evalue || "not a zip archive"}.`); return null; }
-    if (!out.files.length) { ui.error(`${name} holds no files I can use.`); return null; }
-    return out;
+    try { if (r.ok) return JSON.parse(printed); } catch { /* reported below */ }
+    ui.error(`${failure}: ${r.outs.find((o) => o.kind === "error")?.evalue || "unexpected output"}.`);
+    return null;
   }
 
   // ---- interface -----------------------------------------------------------------------------

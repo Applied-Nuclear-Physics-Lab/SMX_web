@@ -443,39 +443,79 @@ _namespace: dict = {"__name__": "__main__"}
 
 
 MAX_UNZIPPED = 200 * 2**20  # bytes unpacked from one uploaded archive
+_NOT_UPLOADS = {"smx_sandbox.py"}
 
 
 def _unpack_zip(name: str) -> None:
-    """Unpack an archive uploaded to the copilot into the working directory, flat, and print a JSON summary
-    (each file's name and size, and the first lines of the text ones) for the page to pass to the model."""
+    """Unpack an archive uploaded to the copilot into the working directory, flat, and print the names of the
+    files it held (and those too large to unpack) as JSON for the page."""
     import re
     import zipfile
 
-    files, skipped, total = [], [], 0
+    names, skipped, total = [], [], 0
     with zipfile.ZipFile(name) as z:
-        members = [m for m in z.infolist() if not m.is_dir()]
-        for m in members:
+        for m in z.infolist():
             parts = m.filename.replace("\\", "/").split("/")
-            if parts[0] == "__MACOSX" or parts[-1].startswith("."):
+            if m.is_dir() or parts[0] == "__MACOSX" or parts[-1].startswith("."):
                 continue
             if total + m.file_size > MAX_UNZIPPED:
                 skipped.append(m.filename)
                 continue
             # flat names (use_dataset takes plain names); a folder prefix only when two files share a name
             out = re.sub(r"[^\w.\- ()]", "_", parts[-1])
-            if any(f["name"] == out for f in files) and len(parts) > 1:
+            if out in names and len(parts) > 1:
                 out = re.sub(r"[^\w.\- ()]", "_", "_".join(parts[-2:]))
             data = z.read(m)
             total += len(data)
             with open(out, "wb") as fh:
                 fh.write(data)
-            head = data[:4000]
-            text = b"\0" not in head
-            files.append({
-                "name": out, "size": len(data), "text": text,
-                "head": [ln[:240] for ln in head.decode("utf-8", "replace").splitlines()[:4]] if text else [],
-            })
-    print(json.dumps({"files": files, "skipped": skipped}))
+            names.append(out)
+    print(json.dumps({"files": names, "skipped": skipped}))
+
+
+def _sniff(name: str) -> dict:
+    """What the copilot is told about an uploaded file without reading it whole: size, whether it is text, its
+    line count, the separator and number of fields of its first data line, and its first lines."""
+    size = os.path.getsize(name)
+    with open(name, "rb") as fh:
+        head = fh.read(65536)
+    info = {"name": name, "size": size, "text": b"\0" not in head[:4000]}
+    if not info["text"]:
+        return info
+    with open(name, "rb") as fh:
+        info["lines"] = sum(1 for _ in fh)
+    rows = head.decode("utf-8", "replace").splitlines()
+    info["head"] = [r[:240] for r in rows[:4]]
+    # first data line: skip blank lines and ARFF/.ts/comment headers
+    data = next((r for r in rows if r.strip() and not r.lstrip().startswith(("%", "#", "@", '"'))), None)
+    if data is not None:
+        sep = next((s for s in (",", "\t", ";") if s in data), None)
+        info["separator"] = {",": "comma", "\t": "tab", ";": "semicolon", None: "whitespace"}[sep]
+        info["fields"] = len(data.split(sep) if sep else data.split())
+    return info
+
+
+def _describe(names: list) -> None:
+    """Print _sniff() of each uploaded file as JSON for the page."""
+    print(json.dumps([_sniff(n) for n in names]))
+
+
+def files() -> list:
+    """The files in the working directory (uploads, and what the notebook wrote), with their sizes."""
+    out = sorted((n, os.path.getsize(n)) for n in os.listdir(".") if os.path.isfile(n) and n not in _NOT_UPLOADS)
+    for n, size in out:
+        print(f"{n}  {size / 1024:.0f} kB")
+    return [n for n, _ in out]
+
+
+def peek(name: str, lines: int = 5, width: int = 300) -> None:
+    """Print the first lines of a file in the working directory (each cut to `width` characters) and its line count."""
+    with open(name, "rb") as fh:
+        raw = fh.read()
+    rows = raw.decode("utf-8", "replace").splitlines()
+    for r in rows[:lines]:
+        print(r[:width] + (" …" if len(r) > width else ""))
+    print(f"[{name}: {len(rows)} lines, {len(raw) / 1024:.0f} kB]")
 
 
 def _setup() -> None:
