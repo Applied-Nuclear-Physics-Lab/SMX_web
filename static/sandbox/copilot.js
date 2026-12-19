@@ -180,35 +180,54 @@
   }
 
   const kB = (n) => `${(n / 1024).toFixed(0)} kB`;
-  async function upload(file) {
-    if (!/\.(csv|tsv|txt|zip)$/i.test(file.name)) return ui.error("Please upload a .csv, .tsv or .txt file with one spectrum per row, or a .zip that holds one.");
-    if (busy) return ui.error("Please wait until I've finished, then upload the file again.");
-    const buf = await file.arrayBuffer();
-    const name = window.SMXSandbox.addFile(file.name, buf);
-    if (/\.zip$/i.test(name)) return uploadZip(name, buf.byteLength);
-    if (!uploads.includes(name)) uploads.push(name);
-    const head = new TextDecoder().decode(buf.slice(0, 4000)).split(/\r?\n/).slice(0, 4).map((l) => l.slice(0, 400)).join("\n");
-    ask(`I uploaded "${name}" (${kB(buf.byteLength)}). Its first lines:\n${head}\n\nCheck it and prepare it for the Sandbox.`,
-      `Uploaded ${name} (${kB(buf.byteLength)}): check it and prepare it for the Sandbox.`);
+  const UPLOADABLE = /\.(csv|tsv|txt|zip)$/i;
+  // Files from the paperclip or a drop (one or several, archives too) go to Python's working directory. The model
+  // first describes them and offers what to do as suggestions; nothing is prepared or loaded until the visitor picks.
+  async function upload(list) {
+    list = [...list];
+    if (!list.length) return;
+    if (busy) return ui.error("Please wait until I've finished, then upload again.");
+    const bad = list.filter((f) => !UPLOADABLE.test(f.name));
+    if (bad.length) ui.error(`Skipped ${bad.map((f) => f.name).join(", ")}: I take .csv, .tsv and .txt files with one spectrum per row, or a .zip of them.`);
+    const got = [], shown = [], tooLarge = [];
+    for (const f of list.filter((f) => UPLOADABLE.test(f.name))) {
+      const buf = await f.arrayBuffer();
+      const name = window.SMXSandbox.addFile(f.name, buf);
+      if (/\.zip$/i.test(name)) {
+        const r = await unzip(name);
+        if (!r) continue;
+        got.push(...r.files.map((x) => ({ ...x, from: name })));
+        tooLarge.push(...r.skipped);
+        shown.push(`${name} (${kB(buf.byteLength)}, ${r.files.length} file${r.files.length === 1 ? "" : "s"})`);
+      } else {
+        const head = new TextDecoder().decode(buf.slice(0, 4000)).split(/\r?\n/).slice(0, 4).map((l) => l.slice(0, 240));
+        got.push({ name, size: buf.byteLength, text: true, head });
+        shown.push(`${name} (${kB(buf.byteLength)})`);
+      }
+    }
+    if (!got.length) return;
+    got.forEach((f) => uploads.includes(f.name) || uploads.push(f.name));
+    const item = (f) => `${f.name} (${kB(f.size)}${f.text ? "" : ", binary"}${f.from ? `, from ${f.from}` : ""})`;
+    const heads = got.filter((f) => f.text).slice(0, 10).map((f) => `--- ${f.name}\n${f.head.join("\n")}`).join("\n");
+    ask(`I uploaded ${shown.join(", ")}. These files are now in the working directory: ${got.map(item).join(", ")}.` +
+      `${tooLarge.length ? ` Too large to unpack: ${tooLarge.join(", ")}.` : ""}\nFirst lines of the text files:\n${heads}\n\n` +
+      "Look at them (inspect them with run_python if you need to) and describe them to me in a short list: what each file " +
+      "contains and how the files relate (e.g. a train and a test split of the same data, a description, the same data in " +
+      "another format), and whether they suit SMX. Do not prepare, convert or load anything yet and do not change the " +
+      "notebook: end by asking what I want to do, with the options as suggestions that fit these files.",
+    `Uploaded ${shown.join(", ")}`);
   }
 
-  // An archive is unpacked in Python (smx_sandbox._unpack_zip); the model gets its file list and first lines and
-  // picks the data itself (e.g. a train and a test split to join, a description to read).
-  async function uploadZip(name, size) {
+  // An archive is unpacked in Python (smx_sandbox._unpack_zip): {files: [{name, size, text, head}], skipped} or null
+  async function unzip(name) {
     ui.note(`Unpacking ${name}…`);
     const r = await window.SMXSandbox.runPython(`import smx_sandbox; smx_sandbox._unpack_zip(${JSON.stringify(name)})`);
     const printed = r.outs.filter((o) => o.kind === "stream").map((o) => o.text).join("");
-    let files, skipped;
-    try { ({ files, skipped } = JSON.parse(printed)); } catch { files = null; }
-    if (!r.ok || !files) return ui.error(`I couldn't unpack ${name}: ${r.outs.find((o) => o.kind === "error")?.evalue || "not a zip archive"}.`);
-    if (!files.length) return ui.error(`${name} holds no files I can use.`);
-    files.forEach((f) => uploads.includes(f.name) || uploads.push(f.name));
-    const list = files.map((f) => `${f.name} (${kB(f.size)}${f.text ? "" : ", binary"})`).join(", ");
-    const heads = files.filter((f) => f.text).slice(0, 8).map((f) => `--- ${f.name}\n${f.head.join("\n")}`).join("\n");
-    ask(`I uploaded the archive "${name}" (${kB(size)}). It was unpacked into the working directory: ${list}.` +
-      `${skipped.length ? ` Too large to unpack: ${skipped.join(", ")}.` : ""}\nFirst lines of the text files:\n${heads}\n\n` +
-      "Find the data in it (it may be split into several files, e.g. train and test), check it and prepare it for the Sandbox.",
-    `Uploaded ${name} (${kB(size)}, ${files.length} file${files.length === 1 ? "" : "s"}): find the data in it, check it and prepare it for the Sandbox.`);
+    let out = null;
+    try { out = JSON.parse(printed); } catch { /* reported below */ }
+    if (!r.ok || !out) { ui.error(`I couldn't unpack ${name}: ${r.outs.find((o) => o.kind === "error")?.evalue || "not a zip archive"}.`); return null; }
+    if (!out.files.length) { ui.error(`${name} holds no files I can use.`); return null; }
+    return out;
   }
 
   // ---- interface -----------------------------------------------------------------------------
@@ -247,8 +266,8 @@
       <div class="cp-log" role="log" aria-live="polite"></div>
       <div class="cp-chips"></div>
       <form class="cp-form">
-        <button type="button" class="cp-attach" title="Upload a dataset (CSV, or a zip that holds one) for me to check" aria-label="Upload a dataset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg></button>
-        <input type="file" accept="${UPLOAD_TYPES}" hidden>
+        <button type="button" class="cp-attach" title="Upload data for me to look at: CSV, TSV or TXT files (several at once) or a zip" aria-label="Upload data files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.3 3.3 0 0 1 4.7 4.7l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3"/></svg></button>
+        <input type="file" accept="${UPLOAD_TYPES}" multiple hidden>
         <textarea rows="1" placeholder="Ask about SMX or tell me what to change…" aria-label="Message"></textarea>
         <button type="submit" class="cp-send" aria-label="Send">➤</button>
       </form>
@@ -289,9 +308,9 @@
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
     input.addEventListener("input", () => { input.style.height = ""; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; });
     form.querySelector(".cp-attach").onclick = () => file.click();
-    file.onchange = () => { if (file.files[0]) upload(file.files[0]); file.value = ""; };
+    file.onchange = () => { const picked = [...file.files]; file.value = ""; upload(picked); };
     panel.addEventListener("dragover", (e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); });
-    panel.addEventListener("drop", (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+    panel.addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files); });
 
     Object.assign(ui, {
       setBusy(on) {
