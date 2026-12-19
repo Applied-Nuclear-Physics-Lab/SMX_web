@@ -37,7 +37,9 @@
   // ---- kernel ---------------------------------------------------------------
   function startKernel() {
     kernelReady = new Promise((resolve) => (readyResolve = resolve));
-    worker = new Worker("worker.js", { type: "module" });
+    // a fresh URL each time: browsers keep a worker's script (and what it fetches) cached even through a hard
+    // reload, and an old worker.js loads an old smx_sandbox.py; the script is small, Pyodide stays cached
+    worker = new Worker(`worker.js?t=${Date.now()}`, { type: "module" });
     worker.onmessage = (e) => onWorker(e.data);
     worker.onerror = (e) => setKernel("error", `Python worker failed: ${e.message || "unknown error"}`);
     for (const [name, buf] of [...scratchFiles, ...files]) if (buf) worker.postMessage({ type: "file", name, bytes: buf.slice(0) });
