@@ -1,15 +1,12 @@
 /* SMX Sandbox copilot (copilot.js): loaded only when the copilot's worker is reachable. */
-.cp-prism { width: 100%; height: 100%; overflow: visible; }
-.cp-prism .cp-body { fill: var(--sky); stroke: var(--navy); stroke-width: 3; stroke-linejoin: round; }
-.cp-prism .cp-ray path { stroke-width: 3; stroke-linecap: round; fill: none; }
-.cp-prism .cp-ray path:nth-child(1) { stroke: #e0412f; }
-.cp-prism .cp-ray path:nth-child(2) { stroke: #e7a416; }
-.cp-prism .cp-ray path:nth-child(3) { stroke: #2aa35b; }
-.cp-prism .cp-ray path:nth-child(4) { stroke: #2f4ae0; }
-.cp-prism .cp-eyes circle { fill: #fff; stroke: var(--navy); stroke-width: 1.5; }
-.cp-prism .cp-eyes .cp-pupil { fill: #10142b; stroke: none; }
-.cp-prism .cp-smile { fill: none; stroke: var(--navy); stroke-width: 1.8; stroke-linecap: round; }
-.cp-prism .cp-eyes { transform-origin: 24px 34px; animation: cp-blink 5s infinite; }
+.cp-kay { width: 100%; height: 100%; overflow: visible; }
+.cp-kay .cp-body { fill: var(--sky); stroke: var(--navy); stroke-width: 3.5; stroke-linejoin: round; }
+.cp-kay .cp-beta { fill: var(--rose); stroke: var(--navy); stroke-width: 3; stroke-linejoin: round; }
+.cp-kay .cp-base { fill: none; stroke: var(--navy); stroke-width: 3.5; stroke-linecap: round; }
+.cp-kay .cp-eyes circle { fill: #fff; stroke: var(--navy); stroke-width: 1.6; }
+.cp-kay .cp-eyes .cp-pupil { fill: #10142b; stroke: none; }
+.cp-kay .cp-smile { fill: none; stroke: var(--navy); stroke-width: 1.9; stroke-linecap: round; }
+.cp-kay .cp-eyes { transform-origin: 25px 31px; animation: cp-blink 5s infinite; }
 @keyframes cp-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
 
 .cp-fab {
@@ -20,7 +17,7 @@
 .cp-fab:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--line); animation-play-state: paused; }
 .cp-fab:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
 @keyframes cp-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -4px; } }
-@media (prefers-reduced-motion: reduce) { .cp-fab, .cp-prism .cp-eyes, .cp-dots i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cp-fab, .cp-kay .cp-eyes, .cp-dots i { animation: none; } }
 
 .cp-tip {
   position: fixed; right: 22px; bottom: 98px; z-index: 60; max-width: 300px; display: flex; flex-wrap: wrap;
@@ -39,7 +36,7 @@
 .cp-panel[hidden], .cp-fab[hidden], .cp-tip[hidden] { display: none; }
 @media (max-width: 560px) { .cp-panel { right: 12px; bottom: 12px; height: calc(100vh - 24px); } }
 .cp-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 2px solid var(--line); }
-.cp-head .cp-prism { width: 40px; height: 35px; flex: none; }
+.cp-head .cp-kay { width: 40px; height: 35px; flex: none; }
 .cp-head div { display: flex; flex-direction: column; line-height: 1.15; }
 .cp-head span { font-size: 0.82rem; color: var(--muted); }
 .cp-close { margin-left: auto; border: 0; background: none; color: var(--ink); font-size: 1.6rem; line-height: 1; cursor: pointer; }

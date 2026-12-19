@@ -212,13 +212,15 @@
   }
 
   // ---- interface -----------------------------------------------------------------------------
-  // Prism, the copilot's character: a prism that splits light into a spectrum
-  const PRISM = `<svg class="cp-prism" viewBox="0 0 64 56" aria-hidden="true">
-    <g class="cp-ray"><path d="M37 26 63 14"/><path d="M38 29 63 23"/><path d="M39 32 63 32"/><path d="M40 35 63 41"/></g>
-    <path class="cp-body" d="M24 5 45 47H3Z"/>
-    <g class="cp-eyes"><circle cx="18.5" cy="34" r="4.3"/><circle cx="29.5" cy="34" r="4.3"/>
-      <circle class="cp-pupil" cx="19.5" cy="34.6" r="2.1"/><circle class="cp-pupil" cx="30.5" cy="34.6" r="2.1"/></g>
-    <path class="cp-smile" d="M21 41.5q3 2.4 6 0"/>
+  // Kay, the copilot's character: named after Kα, an element's main X-ray fluorescence line; it is that tall peak,
+  // with the smaller Kβ beside it
+  const KAY = `<svg class="cp-kay" viewBox="0 0 64 56" aria-hidden="true">
+    <path class="cp-body" d="M3 50C12 50 15 7 25 7S38 50 47 50Z"/>
+    <path class="cp-beta" d="M42 50C47 50 48.5 37 52 37S57 50 62 50Z"/>
+    <g class="cp-eyes"><circle cx="20.5" cy="31" r="4.4"/><circle cx="29.5" cy="31" r="4.4"/>
+      <circle class="cp-pupil" cx="21.4" cy="31.6" r="2.2"/><circle class="cp-pupil" cx="30.4" cy="31.6" r="2.2"/></g>
+    <path class="cp-smile" d="M22 39q3 2.6 6 0"/>
+    <path class="cp-base" d="M2 50H62"/>
   </svg>`;
   const STARTERS = ["What does SMX explain?", "Why is the top zone ranked first?",
     "Use quantiles 0.2, 0.4, 0.6, 0.8 and rerun", "Switch to the CWRU bearings"];
@@ -233,14 +235,14 @@
     link.href = "copilot.css";
     document.head.append(link);
 
-    const fab = el("button", "cp-fab", PRISM);
+    const fab = el("button", "cp-fab", KAY);
     fab.type = "button";
     fab.title = "SMX copilot";
     fab.setAttribute("aria-label", "Open the SMX copilot");
     const tip = el("div", "cp-tip");
     tip.hidden = true;
     const panel = el("section", "cp-panel", `
-      <header class="cp-head">${PRISM}<div><strong>Prism</strong><span>SMX copilot</span></div>
+      <header class="cp-head">${KAY}<div><strong>Kay</strong><span>SMX copilot</span></div>
         <button type="button" class="cp-close" aria-label="Close the copilot">×</button></header>
       <div class="cp-log" role="log" aria-live="polite"></div>
       <div class="cp-chips"></div>
@@ -275,7 +277,7 @@
       tip.hidden = true;
       if (!greeted) {
         greeted = true;
-        add(el("div", "cp-msg cp-bot", md("Hi, I'm **Prism**. Ask me about SMX, or tell me what to change in the notebook: " +
+        add(el("div", "cp-msg cp-bot", md("Hi, I'm **Kay**. Ask me about SMX, or tell me what to change in the notebook: " +
           "I can set parameters, edit and run cells, explain the results and check a dataset you upload with the paperclip before it goes into the Sandbox.")));
         setChips(STARTERS);
       }
