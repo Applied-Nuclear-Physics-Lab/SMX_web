@@ -128,9 +128,10 @@
 
   async function callModel() {
     trimHistory();
+    controller = new AbortController();
     const r = await fetch(API, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history, notebook: snapshot() }),
+      body: JSON.stringify({ messages: history, notebook: snapshot() }), signal: controller.signal,
     });
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) throw new Error("The copilot's daily limit is reached. Please try again tomorrow.");
@@ -145,20 +146,35 @@
     };
   }
 
+  // Stop: the model call in flight is aborted and no further tool or cell starts. Python can't be interrupted
+  // mid-cell (that needs cross-origin isolation, which GitHub Pages can't give), so a running cell finishes first.
+  let stopping = false, controller = null;
+  function stop() {
+    if (!busy || stopping) return;
+    stopping = true;
+    controller?.abort();
+    window.SMXSandbox.stop();
+    ui.status("Stopping after the current step…");
+  }
+
   async function ask(text, shown = text) {
     if (busy || !text.trim()) return;
     busy = true;
     ui.setBusy(true);
     ui.user(shown);
     history.push({ role: "user", content: text });
+    let answered = false;                 // the history ends with an assistant or tool message, not this question
     try {
-      for (let step = 0; step < MAX_STEPS; step++) {
+      for (let step = 0; step < MAX_STEPS && !stopping; step++) {
         ui.status("Thinking…");
         const msg = await callModel();
         history.push(msg);
+        answered = true;
         if (msg.content) ui.assistant(msg.content, !!msg.tool_calls);
         if (!msg.tool_calls) return;
         for (const call of msg.tool_calls) {
+          // every tool call needs a result in the history, also the ones Stop skipped
+          if (stopping) { history.push({ role: "tool", tool_call_id: call.id, content: "cancelled: the visitor pressed Stop" }); continue; }
           const act = ui.activity(call.function.name);
           let result;
           try {
@@ -170,11 +186,16 @@
           history.push({ role: "tool", tool_call_id: call.id, content: clip(result, TOOL_OUT) });
         }
       }
-      ui.note(`I stopped after ${MAX_STEPS} steps. Say "continue" if you want me to go on.`);
+      if (!stopping) ui.note(`I stopped after ${MAX_STEPS} steps. Say "continue" if you want me to go on.`);
     } catch (err) {
-      ui.error(err.message);
+      if (!stopping) ui.error(err.message);
     } finally {
-      busy = false;
+      if (stopping) {
+        if (!answered) history.push({ role: "assistant", content: "(Stopped by the visitor before I answered.)" });
+        ui.note("Stopped.");
+      }
+      busy = stopping = false;
+      controller = null;
       ui.setBusy(false);
     }
   }
@@ -307,7 +328,14 @@
     };
     fab.onclick = open;
     panel.querySelector(".cp-close").onclick = () => { panel.hidden = true; fab.hidden = false; dock(false); };
-    form.onsubmit = (e) => { e.preventDefault(); const t = input.value; input.value = ""; input.style.height = ""; ask(t); };
+    const send = form.querySelector(".cp-send");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (busy) return stop();
+      const t = input.value; input.value = ""; input.style.height = ""; ask(t);
+    };
+    // Esc stops, wherever the focus is (the message box is disabled while working)
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && busy && !panel.hidden) { e.preventDefault(); stop(); } });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
     input.addEventListener("input", () => { input.style.height = ""; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; });
     form.querySelector(".cp-attach").onclick = () => file.click();
@@ -318,6 +346,13 @@
     Object.assign(ui, {
       setBusy(on) {
         form.querySelectorAll("button, textarea").forEach((b) => (b.disabled = on));
+        // while working, Send turns into Stop
+        send.disabled = false;
+        send.classList.toggle("cp-stop", on);
+        send.textContent = on ? "" : "➤"; // the Stop square is drawn in CSS
+        send.setAttribute("aria-label", on ? "Stop" : "Send");
+        send.title = on ? "Stop (Esc)" : "";
+        if (on) send.focus();
         if (on) { setChips([]); statusEl = log.appendChild(el("div", "cp-status", `<span class="cp-dots"><i></i><i></i><i></i></span><span></span>`)); }
         else { statusEl?.remove(); statusEl = null; input.focus(); }
         scroll();

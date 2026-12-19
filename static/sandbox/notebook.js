@@ -788,13 +788,16 @@
     if (!c || c.type !== "code") throw new Error(`cell ${i} is not a code cell (the notebook has cells 0-${cells.length - 1})`);
     return c;
   };
+  let stopRequested = false;                 // the copilot's Stop: no further cell starts (a running one can't be cut)
   async function runRange(start, end) {
     if (running) throw new Error("the notebook is already running");
     running = true;
+    stopRequested = false;
     const ran = [];
     try {
       for (let i = start; i <= end && i < cells.length; i++) {
         if (cells[i].type !== "code") continue;
+        if (stopRequested) break;
         ran.push(i);
         const main = cellMain(cells[i]);
         spotlight(main, 0);
@@ -841,6 +844,7 @@
       return cells.indexOf(cell);
     },
     runCells: (start, end = cells.length - 1) => runRange(start, end),
+    stop() { stopRequested = true; },
     // scratch code in the notebook's namespace, outputs returned instead of shown
     async runPython(code) {
       await kernelReady;

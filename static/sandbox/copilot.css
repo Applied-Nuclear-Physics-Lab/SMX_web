@@ -91,6 +91,8 @@ body.cp-docked { padding-right: var(--cp-w); }
 .cp-form button { flex: none; width: 36px; height: 36px; border: 1.5px solid var(--line); border-radius: 10px;
   background: var(--surface); color: var(--ink); font-size: 1rem; cursor: pointer; }
 .cp-form .cp-send { background: var(--navy); color: #fff; }
+.cp-form .cp-stop { background: var(--rose); display: grid; place-items: center; }
+.cp-form .cp-stop::before { content: ""; width: 12px; height: 12px; border-radius: 2px; background: #fff; }
 .cp-attach svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 .cp-form button:disabled, .cp-form textarea:disabled { opacity: 0.5; cursor: default; }
 .cp-foot { margin: 0; padding: 0 12px 8px; font-size: 0.72rem; color: var(--muted); }
