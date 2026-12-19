@@ -32,6 +32,7 @@ scikit-learn compiled to WebAssembly), so it works on GitHub Pages with no serve
 | `notebook.js` | Renders the cells (CodeMirror editors, Shift+Enter to run), the parameter form, CSV loading, rich outputs and `.ipynb` download. |
 | `worker.js` | Python kernel: Pyodide in a module web worker. It installs the latest `spectral-model-explainer` and `plotly` from PyPI with micropip on start. |
 | `data/cwru_bearing.npz` | Raw vibration for the CWRU bearings dataset (below), about 2 MB, made by `scripts/export_cwru.py`. `worker.js` puts it next to the notebook on start. |
+| `copilot.js`, `copilot.css` | The copilot (below): a chat agent that answers questions about SMX and works the notebook. |
 | `smx_sandbox.py` | Display helpers (`show_dataset`, `plot_spectra`, `show_metrics`, `show_markdown`, `zone_editor`, `show_graph`, `show_faithfulness`, `display`), `data_file()` and `graph_data()`. In the Sandbox they send JSON to the page; in Jupyter they fall back to IPython display, so a downloaded notebook runs there too. |
 
 The notebook generates two classes of synthetic spectra with `generate_synthetic_spectral_data`; the form
@@ -49,6 +50,22 @@ columns named by their position, plus a class column) replaces them and stays in
 two classes SMX explains one class against the rest. The rest of the form picks the classifier, the preprocessing
 (mean-centring, or L1 + standardising), how the spectral zones are made (detected peaks, equal width, bearing
 fault frequencies, or manual) and the SMX settings.
+
+### Copilot
+
+When its backend answers, the Sandbox shows **Prism**, a copilot in the bottom-right corner. It answers questions
+about SMX from the paper and the library's source, and works the notebook like a code agent: it sets parameters,
+edits, adds and runs cells, reads their outputs, offers to fix a cell that fails, and checks a CSV dropped into the
+chat with scratch code before preparing it and making it the notebook's dataset. Its code may only use SMX,
+NumPy, pandas, SciPy, scikit-learn, Plotly and matplotlib; `copilot.js` refuses anything else before it runs.
+
+The model (MiniMax) runs behind a Cloudflare Worker, `SMX_llm_worker`, which holds the API key, the system
+prompt, the tool definitions and the paper and library excerpts, and limits requests per visitor. `copilot.js`
+asks its `/health` on load; when that fails, nothing is added and the Sandbox works as without the copilot. Files stay in
+the browser; what goes to the Worker is the chat, a text summary of the notebook (cell code and outputs) and
+what the copilot reads of a file (its first lines, the outputs of its analysis code).
+`notebook.js` exposes `window.SMXSandbox` for the copilot. To try another backend, set `window.SMX_COPILOT_URL`
+before `copilot.js` loads; its origin must be in the Worker's `ALLOWED_ORIGINS`.
 
 Manual zones can be drawn on the mean spectrum in the zones cell (`zone_editor`): drag across the chart to add a
 zone, drag a zone or its edges to move it, remove zones with ×. Each edit writes the ranges into the form's

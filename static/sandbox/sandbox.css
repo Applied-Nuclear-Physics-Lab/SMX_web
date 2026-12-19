@@ -49,6 +49,22 @@
 .cell.code .cell-box { box-shadow: 3px 3px 0 var(--line); }
 .cell.focused .cell-box { border-color: var(--navy); }
 
+/* a cell or form field the copilot is changing or running: a ring in the spectrum colours that goes round */
+@property --sb-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.sb-active { position: relative; }
+.sb-active::after {
+  content: ""; position: absolute; inset: -6px; padding: 3px; border-radius: calc(var(--radius) + 5px);
+  pointer-events: none; z-index: 2;
+  background: conic-gradient(from var(--sb-angle), var(--z1), var(--z5), var(--z4), var(--z2), var(--z3), var(--z1));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: sb-spin 1.4s linear infinite, sb-in .3s ease-out;
+}
+.form .field.sb-active::after { inset: -6px -8px; border-radius: 9px; }
+@keyframes sb-spin { to { --sb-angle: 360deg; } }
+@keyframes sb-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sb-active::after { animation: none; } }
+
 .cell-tools { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 6px 0; }
 .cell-tools button {
   font: 600 .75rem var(--font); color: var(--muted); background: none; border: 0; cursor: pointer; padding: 3px 7px; border-radius: 5px;

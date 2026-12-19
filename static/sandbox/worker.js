@@ -1,7 +1,8 @@
 // Python kernel for the Sandbox: Pyodide in a (module) web worker, so long runs don't freeze the page.
 // Pyodide 314+ only supports module workers, hence `new Worker(..., {type: "module"})` in notebook.js.
-// Messages in:  {type: "run", id, code, count} | {type: "file", name, bytes}
+// Messages in:  {type: "run", id, code, count} | {type: "file", name, bytes} | {type: "read", id, name}
 // Messages out: {type: "status", state, text} | {type: "output", id, out} | {type: "done", id, ok}
+//               | {type: "file-read", id, bytes} or {type: "file-read", id, error}
 import { loadPyodide } from "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/pyodide.mjs";
 
 let currentId = null, runCell = null;
@@ -22,7 +23,8 @@ const ready = (async () => {
   await py.loadPackage("micropip");
   // the [plotting] extra would also pull nbformat, which only matters for Jupyter's fig.show()
   await py.pyimport("micropip").install(["spectral-model-explainer", "plotly"]);
-  const helpers = await fetch("smx_sandbox.py");
+  // revalidated: a cached copy older than the page's scripts would lack helpers they call
+  const helpers = await fetch("smx_sandbox.py", { cache: "no-cache" });
   if (!helpers.ok) throw new Error(`smx_sandbox.py: HTTP ${helpers.status}`);
   py.FS.writeFile("/home/pyodide/smx_sandbox.py", await helpers.text());
   for (const { path, buf, err } of await Promise.all(dataFiles)) {
@@ -53,6 +55,15 @@ async function handle(msg) {
   if (msg.type === "file") {
     py.FS.writeFile(`/home/pyodide/${msg.name}`, new Uint8Array(msg.bytes));
     postMessage({ type: "file-saved", name: msg.name });
+    return;
+  }
+  if (msg.type === "read") { // a file Python wrote (e.g. a dataset the copilot prepared), for the page to keep
+    try {
+      const bytes = py.FS.readFile(`/home/pyodide/${msg.name}`);
+      postMessage({ type: "file-read", id: msg.id, bytes }, [bytes.buffer]);
+    } catch {
+      postMessage({ type: "file-read", id: msg.id, error: `no file ${msg.name} in the working directory` });
+    }
     return;
   }
   if (msg.type === "run") {

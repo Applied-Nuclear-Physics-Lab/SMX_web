@@ -31,14 +31,18 @@
   const pending = new Map();                          // run id -> {cell, resolve}
   const files = new Map(Object.keys(BUILTIN).map((k) => [k, null])); // name -> ArrayBuffer (null: not a file)
   const headers = new Map(Object.keys(BUILTIN).map((k) => [k, []]));
+  const scratchFiles = new Map();                     // name -> ArrayBuffer: files given to Python but not datasets (copilot uploads)
+  const reads = new Map();                            // read id -> resolve, for files read back from Python
 
   // ---- kernel ---------------------------------------------------------------
   function startKernel() {
     kernelReady = new Promise((resolve) => (readyResolve = resolve));
-    worker = new Worker("worker.js", { type: "module" });
+    // a fresh URL each time: browsers keep a worker's script (and what it fetches) cached even through a hard
+    // reload, and an old worker.js loads an old smx_sandbox.py; the script is small, Pyodide stays cached
+    worker = new Worker(`worker.js?t=${Date.now()}`, { type: "module" });
     worker.onmessage = (e) => onWorker(e.data);
     worker.onerror = (e) => setKernel("error", `Python worker failed: ${e.message || "unknown error"}`);
-    for (const [name, buf] of files) if (buf) worker.postMessage({ type: "file", name, bytes: buf });
+    for (const [name, buf] of [...scratchFiles, ...files]) if (buf) worker.postMessage({ type: "file", name, bytes: buf.slice(0) });
     setKernel("loading", "Starting Python…");
   }
 
@@ -57,7 +61,10 @@
       if (msg.state === "ready") readyResolve();
     } else if (msg.type === "output") {
       const p = pending.get(msg.id);
-      if (p) renderOutput(p.cell, msg.out);
+      if (p) (p.collect ? p.collect.push(msg.out) : renderOutput(p.cell, msg.out));
+    } else if (msg.type === "file-read") {
+      reads.get(msg.id)?.(msg);
+      reads.delete(msg.id);
     } else if (msg.type === "done") {
       const p = pending.get(msg.id);
       pending.delete(msg.id);
@@ -100,6 +107,7 @@
     setPrompt(cell);
     cell.el.dataset.state = ok ? "done" : "error";
     finishLog(cell, ok);
+    window.dispatchEvent(new CustomEvent("smx:cell-done", { detail: { index: cells.indexOf(cell), ok } }));
     return ok;
   }
 
@@ -369,19 +377,25 @@
       alert("Please choose a .csv file: one row per spectrum, spectral columns named by their position, plus a class column.");
       return;
     }
-    const buf = await file.arrayBuffer();
-    const name = file.name.replace(/[^\w.\- ()]/g, "_");
+    registerCsv(cell, safeName(file.name), await file.arrayBuffer());
+    runAll();
+  }
+
+  const safeName = (name) => name.replace(/[^\w.\- ()]/g, "_");
+
+  // A CSV becomes a dataset: listed in the form, given to Python, and the form set up for it.
+  function registerCsv(cell, name, buf, target = "", positive = "") {
     files.set(name, buf);
+    scratchFiles.delete(name);
     const header = csvHeader(buf);
     // offer the non-numeric columns as class columns; the spectral ones are named by numbers
     headers.set(name, header.filter((h) => h === "" || Number.isNaN(Number(h))).filter(Boolean));
     worker.postMessage({ type: "file", name, bytes: buf.slice(0) });
     setDataset(cell, name);
-    setParam(cell, "target_column", '""');
-    setParam(cell, "positive_class", '""');
+    setParam(cell, "target_column", pyLiteral(target));
+    setParam(cell, "positive_class", pyLiteral(positive));
     setParam(cell, "first_column_is_index", header[0] === "" || /^Unnamed/.test(header[0] || "") ? "True" : "False");
     buildForm(cell);
-    runAll();
   }
 
   function setupDrop(cell) {
@@ -417,6 +431,7 @@
     cell.graphs = [];
     cell.plots = [];
     cell.log = null;
+    cell.outs = [];
     if (cell.out) cell.out.innerHTML = "";
   }
 
@@ -447,6 +462,7 @@
   }
 
   function renderOutput(cell, out) {
+    (cell.outs ||= []).push(out); // kept for the copilot's view of the notebook
     if (out.kind === "stream") return appendStream(cell, out.text);
     let node;
     if (out.kind === "text") node = el("pre", "out-text", esc(out.text));
@@ -728,6 +744,132 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
+
+  // ---- showing the copilot's work ------------------------------------------------------
+  // What the copilot changes or runs is scrolled into view (below the sticky toolbar) and gets a moving ring.
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let target = null, landing = 0;
+  function reveal(node, smooth = !reducedMotion.matches) {
+    target = node;
+    const top = $("#sb-bar").getBoundingClientRect().bottom, r = node.getBoundingClientRect();
+    const tall = r.height > innerHeight - top - 28;
+    if (landing || (r.top >= top && (tall ? r.top < innerHeight / 2 : r.bottom <= innerHeight))) return; // under way, or in view
+    node.style.scrollMarginTop = `${Math.round(top) + 14}px`;
+    node.scrollIntoView({ behavior: smooth ? "smooth" : "instant", block: tall ? "start" : "center" });
+    // the browser drops a smooth scroll when the layout moves under it (outputs cleared or mounting): check where it landed
+    if (smooth) landing = setTimeout(() => { landing = 0; reveal(target, false); }, 700);
+  }
+  // A running cell stays in view while outputs (its own being cleared, earlier figures mounting) move it.
+  let following = null;
+  new ResizeObserver(() => following && reveal(following)).observe(nbEl);
+  // ms = 0 keeps the ring (and, for a running cell, the view) until unspot()
+  function spotlight(nodes, ms = 2500) {
+    nodes = [nodes].flat().filter(Boolean);
+    if (nodes.length) reveal(nodes[0]);
+    if (!ms) following = nodes[0] || null;
+    for (const n of nodes) {
+      clearTimeout(n._spot);
+      n.classList.add("sb-active");
+      if (ms) n._spot = setTimeout(() => n.classList.remove("sb-active"), ms);
+    }
+  }
+  const unspot = (node) => {
+    clearTimeout(node._spot);
+    node.classList.remove("sb-active");
+    if (following === node) following = null;
+  };
+  const cellMain = (cell) => $(".cell-main", cell.el);
+  const fields = (cell, names) => names.map((k) => $(`#p-${CSS.escape(k)}`, cell.el)?.closest(".field"));
+
+  // ---- API for the copilot (copilot.js) -----------------------------------------------
+  const formCell = () => cells.find((c) => c.form);
+  const codeCell = (i) => {
+    const c = cells[i];
+    if (!c || c.type !== "code") throw new Error(`cell ${i} is not a code cell (the notebook has cells 0-${cells.length - 1})`);
+    return c;
+  };
+  let stopRequested = false;                 // the copilot's Stop: no further cell starts (a running one can't be cut)
+  async function runRange(start, end) {
+    if (running) throw new Error("the notebook is already running");
+    running = true;
+    stopRequested = false;
+    const ran = [];
+    try {
+      for (let i = start; i <= end && i < cells.length; i++) {
+        if (cells[i].type !== "code") continue;
+        if (stopRequested) break;
+        ran.push(i);
+        const main = cellMain(cells[i]);
+        spotlight(main, 0);
+        const ok = await runCell(cells[i]);
+        unspot(main);
+        if (!ok) break;
+      }
+    } finally {
+      running = false;
+      if (kernelEl.dataset.state === "busy") setKernel("ready");
+    }
+    return ran;
+  }
+  function readFile(name) {
+    return new Promise((resolve, reject) => {
+      const id = nextRunId++;
+      reads.set(id, (msg) => (msg.error ? reject(new Error(msg.error)) : resolve(msg.bytes.buffer)));
+      worker.postMessage({ type: "read", id, name });
+    });
+  }
+  window.SMXSandbox = {
+    cells: () => cells.map((c) => ({
+      type: c.type, form: c.form, source: c.type === "code" ? c.cm.getValue() : c.source,
+      state: c.type === "code" ? c.el.dataset.state || "" : "", stale: c.el.classList.contains("stale"), outs: c.outs || [],
+    })),
+    datasets: () => [...files.keys()],
+    busy: () => running,
+    setParams(values) {
+      const form = formCell(), known = params(form).map((p) => p.name);
+      for (const [k, v] of Object.entries(values)) {
+        if (!known.includes(k)) throw new Error(`no parameter ${k}; the form has ${known.join(", ")}`);
+        if (k === "dataset" && !files.has(String(v))) throw new Error(`no dataset ${v}; available: ${[...files.keys()].join(", ")}`);
+      }
+      for (const [k, v] of Object.entries(values)) (k === "dataset" ? setDataset(form, String(v)) : setParam(form, k, pyLiteral(v)));
+      buildForm(form);
+      spotlight(fields(form, Object.keys(values)));
+      return cells.indexOf(form);
+    },
+    editCell(i, code) { codeCell(i).cm.setValue(code); cells[i].el.classList.add("stale"); spotlight(cellMain(cells[i])); },
+    addCell(after, code) {
+      codeCell(after);
+      const cell = addCell("code", code, { after: cells[after] });
+      spotlight(cellMain(cell));
+      return cells.indexOf(cell);
+    },
+    runCells: (start, end = cells.length - 1) => runRange(start, end),
+    stop() { stopRequested = true; },
+    // scratch code in the notebook's namespace, outputs returned instead of shown
+    async runPython(code) {
+      await kernelReady;
+      const id = nextRunId++, collect = [];
+      const ok = await new Promise((resolve) => {
+        pending.set(id, { collect, resolve });
+        worker.postMessage({ type: "run", id, code, count: "copilot" });
+      });
+      return { ok, outs: collect };
+    },
+    addFile(name, buf) {
+      name = safeName(name);
+      scratchFiles.set(name, buf);
+      worker.postMessage({ type: "file", name, bytes: buf.slice(0) });
+      return name;
+    },
+    async useDataset(name, { target = "", positive = "" } = {}) {
+      if (name !== safeName(name)) throw new Error(`use a plain file name (letters, digits, . _ - space)`);
+      if (running) throw new Error("the notebook is already running");
+      registerCsv(formCell(), name, await readFile(name), target, positive);
+      spotlight(fields(formCell(), ["dataset", "target_column", "positive_class"]));
+      const start = cells.indexOf(formCell());
+      return runRange(start, cells.length - 1);
+    },
+  };
 
   runAllBtn.onclick = () => runAll();
   $("#restart").onclick = () => restartKernel();
