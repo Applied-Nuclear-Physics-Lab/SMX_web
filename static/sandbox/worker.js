@@ -23,7 +23,8 @@ const ready = (async () => {
   await py.loadPackage("micropip");
   // the [plotting] extra would also pull nbformat, which only matters for Jupyter's fig.show()
   await py.pyimport("micropip").install(["spectral-model-explainer", "plotly"]);
-  const helpers = await fetch("smx_sandbox.py");
+  // revalidated: a cached copy older than the page's scripts would lack helpers they call
+  const helpers = await fetch("smx_sandbox.py", { cache: "no-cache" });
   if (!helpers.ok) throw new Error(`smx_sandbox.py: HTTP ${helpers.status}`);
   py.FS.writeFile("/home/pyodide/smx_sandbox.py", await helpers.text());
   for (const { path, buf, err } of await Promise.all(dataFiles)) {
